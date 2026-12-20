@@ -209,6 +209,9 @@
   #elfForm .send{margin-top:10px;width:100%;font-size:17px}
   .fly{position:fixed;z-index:45;font-size:56px;left:50%;top:60%;pointer-events:none;animation:mailfly 1.8s ease-in forwards}
   @keyframes mailfly{0%{transform:translate(-50%,0) rotate(0) scale(1)}40%{transform:translate(-30%,-30vh) rotate(-15deg) scale(1.1)}100%{transform:translate(40vw,-90vh) rotate(-30deg) scale(.3);opacity:0}}
+  .letters h4{margin:16px 0 8px;font-size:14px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+  .letters .lt{background:#fff8e7;color:#3a2414;border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:15px;line-height:1.4}
+  .letters .lth{font-size:12px;font-weight:900;color:#c81d36;margin-bottom:2px}
   .sentNote{display:none;margin-top:10px;text-align:center;font-weight:900;color:var(--gold)}
 
   /* Trivia */
@@ -714,7 +717,7 @@
   <section data-tab="mail" class="tab card">
     <h2>✉️ Elf Mail</h2>
     <p class="mini">Write a letter to Santa — the elves will carry it to the North Pole!</p>
-    <form name="elf-mail" method="POST" data-netlify="true" netlify-honeypot="bot-field" id="elfForm">
+    <form name="elf-mail" id="elfForm">
       <input type="hidden" name="form-name" value="elf-mail">
       <p hidden><label>Skip this: <input name="bot-field"></label></p>
       <input type="hidden" name="from" id="mailFrom" value="">
@@ -723,6 +726,7 @@
       <button type="submit" class="send red" id="mailSend">🚀 Send to the North Pole</button>
     </form>
     <div class="sentNote" id="sentNote">📬 Your letter flew to the North Pole! Santa will read it with his cocoa.</div>
+    <div class="letters" id="letterList"></div>
   </section>
 
   <section data-tab="pole" class="tab card stats">
@@ -2012,23 +2016,31 @@
       b.onclick=function(){ [].forEach.call(fb.children,function(c){c.classList.remove('sel');}); b.classList.add('sel'); $('mailFrom').value=nm; };
       fb.appendChild(b);
     });
+    function renderLetters(){
+      var L=[]; try{ L=JSON.parse(localStorage.getItem('npLetters.v1')||'[]'); }catch(e){}
+      var box=$('letterList'); if(!box) return;
+      if(!L.length){ box.innerHTML=''; return; }
+      box.innerHTML='<h4>📬 Letters sent to Santa</h4>'+L.map(function(x){ var d=new Date(x.t);
+        return '<div class="lt"><div class="lth">'+esc(x.f)+' · '+d.toLocaleDateString([], {month:'short',day:'numeric'})+' '+d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'</div>'+esc(x.m)+'</div>'; }).join('');
+    }
+    renderLetters();
     $('elfForm').addEventListener('submit',function(ev){
       ev.preventDefault();
       if(!$('mailFrom').value){ toast('Tap your name first! ✏️'); return; }
       if(!$('mailMsg').value.trim()){ toast('Write your letter to Santa first! ✉️'); return; }
       var btn=$('mailSend'); btn.disabled=true; btn.textContent='✨ Sending…';
-      var body=new URLSearchParams(new FormData($('elfForm'))).toString();
-      fetch('/', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:body})
-        .then(function(r){ if(!r.ok) throw new Error(r.status); return r; })
-        .then(function(){
-          var f=document.createElement('div'); f.className='fly'; f.textContent='✉️'; document.body.appendChild(f);
-          setTimeout(function(){ f.remove(); },1900);
-          try{ bells(false); }catch(e){}
-          $('sentNote').style.display='block'; $('mailMsg').value='';
-          toast('📬 Your letter is on its way to Santa!');
-        })
-        .catch(function(){ toast('❄️ Elf Mail is snowed in right now. Try again later!'); })
-        .then(function(){ btn.disabled=false; btn.textContent='🚀 Send to the North Pole'; });
+      var L=[]; try{ L=JSON.parse(localStorage.getItem('npLetters.v1')||'[]'); }catch(e){}
+      L.unshift({f:$('mailFrom').value, m:$('mailMsg').value.trim(), t:Date.now()});
+      try{ localStorage.setItem('npLetters.v1', JSON.stringify(L.slice(0,200))); }catch(e){}
+      setTimeout(function(){
+        var f=document.createElement('div'); f.className='fly'; f.textContent='✉️'; document.body.appendChild(f);
+        setTimeout(function(){ f.remove(); },1900);
+        try{ bells(false); }catch(e){}
+        $('sentNote').style.display='block'; $('mailMsg').value='';
+        toast('📬 Your letter is on its way to Santa!');
+        renderLetters();
+        btn.disabled=false; btn.textContent='🚀 Send to the North Pole';
+      },700);
     });
   })();
 

@@ -14,4 +14,7 @@ Everything kid-specific lives in the `CONFIG` block near the top of the script i
 Add `?test` to the URL (or `?test=5` for a 5-minute run) to watch a quick full trip on one device.
 
 ## Elf Mail
-Letters to Santa use Netlify Forms, so they only arrive when the site is hosted on Netlify.
+Letters the kids write are saved on the device they were written on and shown in a "Letters sent to Santa" list under Elf Mail.
+
+## Hosting
+Hosted with GitHub Pages from the `main` branch (Settings → Pages → Deploy from a branch → main / root).
