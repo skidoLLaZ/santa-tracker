@@ -369,7 +369,6 @@
     // Times are LOCAL time on each device, so Santa arrives at midnight wherever the family is
     trackingStarts: '2026-12-19T00:00:00',
     deliveryTime:   '2026-12-25T00:00:00',
-    flightHours: 6,                               // Santa leaves the North Pole this many hours before arriving
     bedtimeBannerStarts: '2026-12-24T19:30:00'
   };
   // Test mode: add ?test (2-minute run) or ?test=5 to the URL to watch a quick trip on one device.
@@ -380,9 +379,9 @@
   function fmtList(a){ return a.length>1 ? a.slice(0,-1).join(', ')+' & '+a[a.length-1] : a[0]; }
   var NAMES=fmtList(CONFIG.kids.map(function(k){return k.name;}));
   var T={ start:new Date(CONFIG.trackingStarts).getTime(), end:new Date(CONFIG.deliveryTime).getTime(), bed:new Date(CONFIG.bedtimeBannerStarts).getTime() };
-  T.dep = T.end - CONFIG.flightHours*3600000;
+  var REAL_END=T.end;
   var tm=location.search.match(/[?&]test(?:=(\d+(?:\.\d+)?))?/);
-  if(tm){ var mins=parseFloat(tm[1]||'2'), t0=Date.now(); T.start=t0; T.end=t0+mins*60000; T.dep=t0+mins*60000*.25; T.bed=t0+mins*60000*.15;
+  if(tm){ var mins=parseFloat(tm[1]||'2'), t0=Date.now(); T.start=t0; T.end=t0+mins*60000; T.testDep=t0+mins*60000*.25; T.bed=t0+mins*60000*.15;
     var tb=document.createElement('div'); tb.className='testbar'; tb.textContent='TEST MODE · '+mins+'-minute preview on this screen only'; document.body.appendChild(tb); }
 
   // ---------- home location (from the device's time zone) ----------
@@ -393,18 +392,25 @@
   // ---------- route ----------
   var STOPS=[
     ['North Pole','Santa\u2019s Village',0,80],
-    ['Wellington','New Zealand',174.78,-41.29],['Sydney','Australia',151.21,-33.87],['Manila','Philippines',120.98,14.6],
-    ['Tokyo','Japan',139.69,35.69],['Beijing','China',116.4,39.9],['Bangkok','Thailand',100.5,13.75],['Mumbai','India',72.88,19.08],
-    ['Dubai','United Arab Emirates',55.27,25.2],['Moscow','Russia',37.62,55.76],['Nairobi','Kenya',36.82,-1.29],['Cairo','Egypt',31.24,30.04],
-    ['Rome','Italy',12.5,41.9],['Paris','France',2.35,48.86],['London','England',-.13,51.51],['Reykjavík','Iceland',-21.9,64.15],
-    ['Rio de Janeiro','Brazil',-43.2,-22.9],['New York City','USA',-74.0,40.71],['Chicago','USA',-87.63,41.88],
+    ['Wellington','New Zealand',174.78,-41.29,13],['Sydney','Australia',151.21,-33.87,11],['Tokyo','Japan',139.69,35.69,9],
+    ['Manila','Philippines',120.98,14.6,8],['Beijing','China',116.4,39.9,8],['Bangkok','Thailand',100.5,13.75,7],['Mumbai','India',72.88,19.08,5.5],
+    ['Dubai','United Arab Emirates',55.27,25.2,4],['Moscow','Russia',37.62,55.76,3],['Nairobi','Kenya',36.82,-1.29,3],['Cairo','Egypt',31.24,30.04,2],
+    ['Rome','Italy',12.5,41.9,1],['Paris','France',2.35,48.86,1],['London','England',-.13,51.51,0],['Reykjavík','Iceland',-21.9,64.15,0],
+    ['Rio de Janeiro','Brazil',-43.2,-22.9,-3],['New York City','USA',-74.0,40.71,-5],['Chicago','USA',-87.63,41.88,-6],
     ['Our House','Merry Christmas, '+NAMES+'!',HOME[0],HOME[1]]
   ];
-  if(Math.abs(HOME[0]+87.63)<4) STOPS.splice(STOPS.length-2,1);
+  // Santa reaches every city at its own local midnight, and our house at midnight here
+  var dD=new Date(CONFIG.deliveryTime), UTC_MID=Date.UTC(dD.getFullYear(),dD.getMonth(),dD.getDate());
+  STOPS=STOPS.filter(function(s,i){ if(i===0||i===STOPS.length-1) return true; var t=UTC_MID-s[4]*3600000; return t<REAL_END-20*60000 && Math.abs(s[2]-HOME[0])>4; });
+  var REAL=STOPS.map(function(s,i){ return i===STOPS.length-1 ? REAL_END : i===0 ? 0 : UTC_MID-s[4]*3600000; });
+  for(var j=REAL.length-2;j>=1;j--) REAL[j]=Math.min(REAL[j],REAL[j+1]-20*60000);
+  REAL[0]=REAL[1]-3600000;                       // takeoff an hour before the first stop
+  T.dep = T.testDep || REAL[0];
+  var STIMES=REAL.map(function(r){ return T.dep+(r-REAL[0])/(REAL_END-REAL[0])*(T.end-T.dep); });
   function hav(a,b){ var R=3958.8, toR=Math.PI/180, dLat=(b[3]-a[3])*toR, dLon=(b[2]-a[2])*toR, la1=a[3]*toR, la2=b[3]*toR; var h=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)*Math.sin(dLon/2); return 2*R*Math.asin(Math.sqrt(h)); }
   var cum=[0]; for(var i=1;i<STOPS.length;i++) cum.push(cum[i-1]+hav(STOPS[i-1],STOPS[i]));
   var TOTAL=cum[cum.length-1];
-  function stopTime(i){ return T.dep + (T.end-T.dep)*(cum[i]/TOTAL); }
+  function stopTime(i){ return STIMES[i]; }
   function xy(lon,lat){ return [lon+180, 90-lat]; }
 
   // ---------- map drawing ----------
@@ -435,9 +441,10 @@
   function santaState(n){
     if(n<T.dep) return {phase:'pre', leg:0, t:0, pos:[STOPS[0][2],STOPS[0][3]], miles:0, frac:0};
     if(n>=T.end){ var L=STOPS[STOPS.length-1]; return {phase:'done', leg:STOPS.length-2, t:1, pos:[L[2],L[3]], miles:TOTAL, frac:1}; }
-    var frac=(n-T.dep)/(T.end-T.dep), d=frac*TOTAL, i=1; while(i<cum.length-1 && cum[i]<d) i++;
-    var a=STOPS[i-1], b=STOPS[i], t=(d-cum[i-1])/Math.max(1e-6,cum[i]-cum[i-1]);
-    return {phase:'fly', leg:i-1, t:t, pos:[a[2]+(b[2]-a[2])*t, a[3]+(b[3]-a[3])*t], miles:d, frac:frac};
+    var frac=(n-T.dep)/(T.end-T.dep), i=1; while(i<STIMES.length-1 && STIMES[i]<=n) i++;
+    var a=STOPS[i-1], b=STOPS[i], dur=STIMES[i]-STIMES[i-1], t=clamp((n-STIMES[i-1])/Math.max(1,dur),0,1);
+    var legMi=cum[i]-cum[i-1], realDurH=(REAL[i]-REAL[i-1])/3600000;
+    return {phase:'fly', leg:i-1, t:t, pos:[a[2]+(b[2]-a[2])*t, a[3]+(b[3]-a[3])*t], miles:cum[i-1]+legMi*t, frac:frac, speed:2600+legMi/Math.max(.1,realDurH)};
   }
 
   // ---------- view state ----------
@@ -536,21 +543,21 @@
     $('arrTxt').textContent='Our house: '+new Date(T.end).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'});
     if(st.phase==='pre'){
       $('status').textContent='🎅 Getting ready at the North Pole'; $('cdLbl').textContent='Arrives at our house in'; $('cd').textContent=fmtD(T.end-n);
-      $('progTxt').textContent='Takeoff '+fmtT(T.dep)+' on Christmas Eve';
+      $('progTxt').textContent='Takeoff '+new Date(T.dep).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'});
       $('locK').textContent='Santa\u2019s location'; $('locNow').textContent='North Pole'; $('locNext').textContent='Next: Wellington, New Zealand';
       $('sGifts').textContent='0'; $('sMiles').textContent='0'; $('sSpeed').textContent='0'; $('sCookies').textContent='0';
-      $('houseTxt').textContent='Santa\u2019s stop: midnight tonight… or the night it\u2019s Christmas Eve!';
+      $('houseTxt').textContent='Santa visits at midnight on Christmas Eve';
     } else if(st.phase==='fly'){
       a=STOPS[st.leg]; b=STOPS[st.leg+1];
       var near = st.t<.12 ? 'Delivering in '+a[0] : st.t>.88 ? 'Arriving in '+b[0] : 'Flying to '+b[0];
       var toHome=T.end-n;
-      $('status').textContent = toHome<20*60000 ? '🤫 Santa is almost at our house!' : '🛷 Delivering presents around the world';
+      $('status').textContent = toHome<Math.min(20*60000,(T.end-T.dep)*.05) ? '🤫 Santa is almost at our house!' : '🛷 Delivering presents around the world';
       $('cdLbl').textContent='Arrives at our house in'; $('cd').textContent=fmtD(toHome);
       $('progTxt').textContent=Math.round(st.frac*100)+'% of the route';
       $('locK').textContent='Santa\u2019s location'; $('locNow').textContent=near; $('locNext').textContent='Next: '+b[0]+(b[1]&&st.leg+1<STOPS.length-1?', '+b[1]:'')+' · '+fmtT(stopTime(st.leg+1));
-      var gifts=Math.floor(st.frac*2200000000 + Math.random()*900);
+      var gifts=Math.floor(st.frac*2200000000 + (n%1000));
       $('sGifts').textContent=gifts.toLocaleString(); $('sMiles').textContent=Math.round(st.miles).toLocaleString();
-      $('sSpeed').textContent=Math.round(TOTAL/((T.end-T.dep)/3600000)*(0.92+Math.sin(n/1500)*0.08)).toLocaleString();
+      $('sSpeed').textContent=Math.round(st.speed*(0.95+Math.sin(n/1500)*0.05)).toLocaleString();
       $('sCookies').textContent=Math.floor(st.frac*450000000).toLocaleString();
       $('houseTxt').textContent='Santa arrives at '+fmtT(T.end);
     } else {
